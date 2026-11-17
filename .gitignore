@@ -101,5 +101,5 @@ generated_plugins/
 
 password.txt
 opcua_server.py
-
+backend/licenses
 /backend/reports
