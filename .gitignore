@@ -53,7 +53,6 @@ venv.bak/
 .env
 jupyter notebooks\.env
 
-
 # Tests and Coverage (Python)
 .tox/
 .nox/
@@ -84,14 +83,11 @@ cover/
 .c9/
 *.launch
 .settings/
-
+license-server/
 # Misc
 *.tmp
 *.temp
 docs/iot_info/influxdb_backup.json
-
-
-
 
 # Runtime-uploaded plugin installers (paths are stored in the MAI database)
 backend/plugin/
@@ -103,3 +99,6 @@ password.txt
 opcua_server.py
 backend/licenses
 /backend/reports
+
+# Customer License
+/backend/licenses/customer.lic
