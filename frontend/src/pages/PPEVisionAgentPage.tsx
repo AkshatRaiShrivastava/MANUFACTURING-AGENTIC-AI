@@ -519,55 +519,58 @@ export const PPEVisionAgentPage: React.FC = () => {
 
         {/* Suggested Queries & Input Bar */}
         <div className="border-t border-border-color bg-white p-2.5 md:p-3 space-y-2 shrink-0">
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 custom-scrollbar text-[12px]">
-            <span className="text-[10.5px] font-bold text-muted uppercase tracking-wider shrink-0 flex items-center gap-1">
-              Quick Ask:
-            </span>
-            {SUGGESTED_PROMPTS.map((sq, i) => (
-              <button
-                key={i}
-                onClick={() => void send(sq.query)}
-                disabled={loading}
-                className="shrink-0 bg-canvas hover:bg-amber-50 text-ink hover:text-amber-900 border border-border-color hover:border-amber-300 px-3 py-1.5 rounded-full transition-all text-[11.5px] font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-95"
-              >
-                <span>{sq.icon}</span>
-                <span>{sq.label}</span>
-              </button>
-            ))}
-          </div>
-          <PromptInjectionDemoButton
-            onSubmit={(prompt) => void send(prompt)}
-            disabled={loading}
-          />
+ 
+  
+  {/* Quick Ask chips (kept from your original) */}
+  <div className="flex items-center gap-2 overflow-x-auto pb-1 custom-scrollbar text-[12px]">
+    <span className="text-[10.5px] font-bold text-muted uppercase tracking-wider shrink-0 flex items-center gap-1">
+      Quick Ask:
+    </span>
+    {SUGGESTED_PROMPTS.map((sq, i) => (
+      <button
+        key={i}
+        onClick={() => void send(sq.query)}
+        disabled={loading}
+        className="shrink-0 bg-canvas hover:bg-amber-50 text-ink hover:text-amber-900 border border-border-color hover:border-amber-300 px-3 py-1.5 rounded-full transition-all text-[11.5px] font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-95"
+      >
+        <span>{sq.icon}</span>
+        <span>{sq.label}</span>
+      </button>
+    ))}<PromptInjectionDemoButton
+      onSubmit={(prompt) => void send(prompt)}
+      disabled={loading}
+    />
+  </div>
 
-          <div className="flex gap-2 items-end">
-            <textarea
-              ref={textareaRef}
-              id="ppe-agent-input"
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && !e.shiftKey) {
-                  e.preventDefault();
-                  void send();
-                }
-              }}
-              rows={1}
-              placeholder="Ask Deva about helmet/vest compliance, zone breaches, CCTV logs, shifts..."
-              className="flex-1 resize-none rounded-[12px] border border-border-color bg-canvas px-3.5 py-2 text-[13.5px] outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-500/20 transition-all placeholder:text-muted max-h-[140px]"
-              disabled={loading}
-            />
-            <button
-              id="ppe-agent-send"
-              onClick={() => void send()}
-              disabled={loading || !input.trim()}
-              className="inline-flex items-center gap-2 rounded-[12px] bg-gradient-to-br from-[#0B1730] to-[#C2410C] px-4 py-2.5 text-white font-semibold text-[13.5px] shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer border-none active:scale-95"
-            >
-              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-              Send
-            </button>
-          </div>
-        </div>
+  {/* Main input + Send */}
+  <div className="flex gap-2 items-end">
+    <textarea
+      ref={textareaRef}
+      id="ppe-agent-input"
+      value={input}
+      onChange={(e) => setInput(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          void send();
+        }
+      }}
+      rows={1}
+      placeholder="Ask Deva about helmet/vest compliance, zone breaches, CCTV logs, shifts..."
+      className="flex-1 resize-none rounded-[12px] border border-border-color bg-canvas px-3.5 py-2 text-[13.5px] outline-none focus:border-amber-600 focus:ring-2 focus:ring-amber-500/20 transition-all placeholder:text-muted max-h-[140px]"
+      disabled={loading}
+    />
+    <button
+      id="ppe-agent-send"
+      onClick={() => void send()}
+      disabled={loading || !input.trim()}
+      className="inline-flex items-center gap-2 rounded-[12px] bg-gradient-to-br from-[#0B1730] to-[#C2410C] px-4 py-2.5 text-white font-semibold text-[13.5px] shadow-sm disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer border-none active:scale-95"
+    >
+      {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+      Send
+    </button>
+  </div>
+</div>
       </div>
     </motion.div>
   );
