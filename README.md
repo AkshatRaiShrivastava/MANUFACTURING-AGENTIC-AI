@@ -57,6 +57,7 @@ docker compose up -d --build
 ```
 
 The production frontend is available at [http://localhost:3000](http://localhost:3000). Database services remain internal to the Compose network by default.
+The production frontend is available at [http://localhost:3000](http://localhost:3000). Database services remain internal to the Compose network by default.
 
 ## Quick Start via Docker Compose (Development)
 
@@ -79,6 +80,8 @@ To launch the database, caching layer, backend API, and React client concurrentl
    ```
 
 3. **Access the Services**:
+   - React Frontend: [http://localhost:3000](http://localhost:3000)
+   - Live Telemetry WebSocket: `ws://localhost:3000/api/ws/telemetry`
    - React Frontend: [http://localhost:3000](http://localhost:3000)
    - Live Telemetry WebSocket: `ws://localhost:3000/api/ws/telemetry`
 
@@ -204,7 +207,7 @@ chmod +x scripts/start.sh
    ```
 5. Run the FastAPI development server:
    ```bash
-   uvicorn app.main:app --reload --port 8000
+   uvicorn app.main:app --reload --port 8001
    ```
    *Note: On startup, the backend automatically seeds a local SQLite database (`mai_platform.db`) with mock tables and data representing key MES structures.*
 

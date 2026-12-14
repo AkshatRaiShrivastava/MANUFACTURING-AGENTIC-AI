@@ -591,11 +591,11 @@ export const MaintenanceAgentPage: React.FC = () => {
                 <span>{sq.label}</span>
               </button>
             ))}
-          </div>
           <PromptInjectionDemoButton
             onSubmit={(prompt) => void handleSend(prompt)}
             disabled={loading}
           />
+          </div>
 
           <div className="flex gap-2 items-end">
             <textarea
