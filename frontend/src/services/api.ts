@@ -46,6 +46,16 @@ export const authService = {
     }
     return res.data;
   },
+  ldapLogin: async (username: string, password: string) => {
+    const res = await api.post('/auth/ldap-login', { username, password });
+    if (res.data.access_token) {
+      localStorage.setItem('token', res.data.access_token);
+      localStorage.setItem('role', res.data.role);
+      localStorage.setItem('site', res.data.site);
+      localStorage.setItem('username', username);
+    }
+    return res.data;
+  },
   logout: () => {
     localStorage.removeItem('token');
     localStorage.removeItem('role');
