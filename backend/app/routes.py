@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Dict, Any, Optional, Literal
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, status, Request, UploadFile, File, Form
 from fastapi.responses import JSONResponse, StreamingResponse, HTMLResponse, RedirectResponse, FileResponse
+from starlette.concurrency import run_in_threadpool
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 import jwt
 import bcrypt
@@ -636,6 +637,51 @@ _seed_default_plugins()
 class LoginRequest(BaseModel):
     username: str
     password: str
+
+
+def _ldap_authenticate(username: str, password: str) -> Optional[Dict[str, str]]:
+    """Authenticate credentials against the configured LDAP directory."""
+    server_url = os.getenv("LDAP_SERVER_URL", "").strip()
+    bind_dn = os.getenv("LDAP_BIND_DN", "").strip()
+    bind_password = os.getenv("LDAP_BIND_PASSWORD", "")
+    base_dn = os.getenv("LDAP_BASE_DN", "").strip()
+    if not all((server_url, bind_dn, bind_password, base_dn)):
+        raise HTTPException(status_code=503, detail="Enterprise directory login is not configured by the administrator.")
+    if not username or not password:
+        return None
+
+    try:
+        from ldap3 import ALL, SUBTREE, Connection, Server
+        server = Server(server_url, get_info=ALL, connect_timeout=5)
+        service = Connection(server, user=bind_dn, password=bind_password, receive_timeout=8, auto_bind=True)
+        try:
+            search_filter = os.getenv("LDAP_USER_SEARCH_FILTER", "(sAMAccountName={username})").replace("{username}", username.replace("\\", "\\5c").replace("*", "\\2a").replace("(", "\\28").replace(")", "\\29").replace("\x00", "\\00"))
+            service.search(base_dn, search_filter, search_scope=SUBTREE, attributes=["distinguishedName", "userPrincipalName", "mail", "displayName"])
+            entries = service.entries
+            if len(entries) != 1:
+                return None
+            user_dn = str(entries[0].entry_dn)
+            user_connection = Connection(server, user=user_dn, password=password, receive_timeout=8, auto_bind=True)
+            user_connection.unbind()
+            entry = entries[0]
+            return {
+                "dn": user_dn,
+                "email": str(entry.mail.value) if "mail" in entry and entry.mail.value else "",
+                "name": str(entry.displayName.value) if "displayName" in entry and entry.displayName.value else username,
+            }
+        finally:
+            service.unbind()
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logging.getLogger(__name__).warning("LDAP authentication could not complete (%s)", type(exc).__name__)
+        return None
+
+
+async def _issue_login_token(user: User) -> Dict[str, str]:
+    expire = datetime.utcnow() + timedelta(hours=24)
+    token = jwt.encode({"sub": user.username, "role": user.role, "site": user.site, "exp": expire}, SECRET_KEY, algorithm=ALGORITHM)
+    return {"access_token": token, "token_type": "bearer", "role": user.role, "site": user.site}
 
 class TokenResponse(BaseModel):
     access_token: str
@@ -1807,22 +1853,43 @@ async def login(req: LoginRequest, db: AsyncSession = Depends(get_db)):
             headers={"WWW-Authenticate": "Bearer"},
         )
         
-    # Generate Token
-    expire = datetime.utcnow() + timedelta(hours=24)
-    payload = {
-        "sub": user.username,
-        "role": user.role,
-        "site": user.site,
-        "exp": expire
-    }
-    token = jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
-    
-    return {
-        "access_token": token,
-        "token_type": "bearer",
-        "role": user.role,
-        "site": user.site
-    }
+    return await _issue_login_token(user)
+
+
+@router.post("/api/auth/ldap-login", response_model=TokenResponse)
+async def ldap_login(req: LoginRequest, db: AsyncSession = Depends(get_db)):
+    if os.getenv("LDAP_ENABLED", "false").lower() not in {"1", "true", "yes", "on"}:
+        raise HTTPException(status_code=503, detail="Enterprise directory login is not enabled by the administrator.")
+
+    validator = get_license_validator()
+    license_result = validator.validate_license_file(read_active_license(), installation_id=get_installation_id())
+    if not license_result.is_valid:
+        raise HTTPException(status_code=403, detail={"code": license_result.blocking_code, "status": license_result.status, "message": license_result.message})
+
+    directory_user = await run_in_threadpool(_ldap_authenticate, req.username.strip(), req.password)
+    if not directory_user:
+        raise HTTPException(status_code=401, detail="Directory username or password is incorrect.", headers={"WWW-Authenticate": "Bearer"})
+
+    username = req.username.strip()
+    user = (await db.execute(select(User).where(User.username == username))).scalars().first()
+    if user and user.status != "ACTIVE":
+        raise HTTPException(status_code=403, detail="This platform account is disabled.")
+    if not user:
+        if os.getenv("LDAP_JIT_PROVISIONING", "true").lower() not in {"1", "true", "yes", "on"}:
+            raise HTTPException(status_code=403, detail="No platform account exists for this directory user.")
+        user = User(
+            username=username,
+            password_hash=bcrypt.hashpw(secrets.token_urlsafe(32).encode(), bcrypt.gensalt()).decode(),
+            role=os.getenv("LDAP_DEFAULT_ROLE", "Viewer / Auditor"),
+            site=os.getenv("LDAP_DEFAULT_SITE", "Alpha Refinery"),
+            status="ACTIVE",
+            identity_provider="LDAP",
+            is_super_admin=False,
+        )
+        db.add(user)
+        await db.commit()
+        await db.refresh(user)
+    return await _issue_login_token(user)
 
 
 def _plugin_record_payload(plugin: Dict[str, Any]) -> Dict[str, Any]:
