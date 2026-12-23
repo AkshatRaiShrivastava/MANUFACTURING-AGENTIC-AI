@@ -25,6 +25,27 @@ This repository implements the complete full-stack **Manufacturing Agentic AI (M
 
 The customer installs the MAI runtime and receives only the generated `.lic` file. The private Flask license server is run by MAI administrators only and is not part of the customer deployment.
 
+### Preparing a client delivery
+
+The client package uses the public verification key bundled at
+`backend/app/license_public_key.pem`. The matching private signing key remains
+inside the administrator-only `license-server` deployment. Generate a sanitized
+client directory with:
+
+```bash
+./scripts/build-client-delivery.sh ./client-delivery
+```
+
+The script excludes `license-server/`, private keys, local `.env` files, and
+development dependencies. Deliver the signed `.lic` file separately. The
+customer starts the application, opens `http://localhost:3000`, uploads that
+file on the license screen, and continues to login. They do not set
+`MAI_LICENSE_PUBLIC_KEY`; the bundled key is stable across restarts and client
+deliveries. Set that environment variable only for an intentional administrator
+key rotation in an internal deployment; client Compose does not pass it through.
+Machine binding is optional; leave the license-server installation
+binding blank when the customer should only upload the license file.
+
 ## Production Docker Deployment
 
 See [CLIENT_DEPLOYMENT_GUIDE.md](CLIENT_DEPLOYMENT_GUIDE.md) for the client-facing Docker installation, configuration, database initialization, persistence, troubleshooting, and backup procedures.
@@ -35,7 +56,7 @@ The repository currently builds application images locally because no Docker Hub
 docker compose up -d --build
 ```
 
-The production frontend is available at [http://localhost:3005](http://localhost:3005). Database services remain internal to the Compose network by default.
+The production frontend is available at [http://localhost:3000](http://localhost:3000). Database services remain internal to the Compose network by default.
 
 ## Quick Start via Docker Compose (Development)
 
@@ -58,8 +79,8 @@ To launch the database, caching layer, backend API, and React client concurrentl
    ```
 
 3. **Access the Services**:
-   - React Frontend: [http://localhost:3005](http://localhost:3005)
-   - Live Telemetry WebSocket: `ws://localhost:3005/api/ws/telemetry`
+   - React Frontend: [http://localhost:3000](http://localhost:3000)
+   - Live Telemetry WebSocket: `ws://localhost:3000/api/ws/telemetry`
 
 ---
 
@@ -92,11 +113,47 @@ running to show connected telemetry. When Docker's local TCP endpoint or the
 Kubernetes proxy comes online after boot, the startup script restarts Telegraf
 so those inputs are loaded. The script does not start Docker Desktop,
 minikube, or a Kubernetes API proxy. For production, serve a built frontend
-with an HTTPS web server instead of the development frontend on port 3005.
+with an HTTPS web server instead of the development frontend on port 3000.
 Removing a plugin deletes its exact `mai-<plugin>.conf` input file; if the
 backend cannot write to Program Files, it queues removal for this startup
 task, which also restarts Telegraf. The plugin switch controls whether its
 card appears in the Use-Case Library; it does not stop telemetry collection.
+
+### Debugging a disconnected Windows IIIOT-Veda plugin
+
+The Plugins page keeps registered plugins visible even when their service is
+disconnected. Use **Run** on the card to execute the same checks used by the
+UI. On the Windows target, open **Administrator PowerShell** and run:
+
+```powershell
+# Confirm the runtime and service state
+Get-Service -Name telegraf -ErrorAction SilentlyContinue
+Get-Process telegraf -ErrorAction SilentlyContinue
+Get-Content "C:\Program Files\IIIOT-Veda\config\mai-output.conf"
+
+# Validate every installed configuration without starting a second service
+& "C:\Program Files\IIIOT-Veda\telegraf-1.40.2\telegraf.exe" `
+  --config-directory "C:\Program Files\IIIOT-Veda\config" `
+  --test
+
+# Restart the service and inspect its startup error
+Restart-Service telegraf
+Get-WinEvent -LogName Application -MaxEvents 100 |
+  Where-Object { $_.Message -match 'telegraf|IIIOT-Veda' } |
+  Select-Object -First 30 TimeCreated, ProviderName, Message |
+  Format-List
+```
+
+If the service is not installed, reinstall the downloaded IIIOT-Veda bundle.
+If Telegraf reports `starting input ...` followed by a DNS, connection, or
+authentication error, fix that input's endpoint or credentials in its
+`mai-<plugin>.conf` file and restart the service. One invalid input can prevent
+the whole service from starting, so temporarily rename the failing file to
+`*.conf.disabled` to isolate the problem. Check that `mai-output.conf` points
+to the reachable InfluxDB 3 URL and uses the current token. After the service
+is running, click **Run** again; the plugin becomes connected when the health
+checks pass. A source that is idle (for example, Docker with no containers)
+does not require a manually generated metric.
 
 
 If you prefer to run services individually without Docker:
@@ -147,7 +204,7 @@ chmod +x scripts/start.sh
    ```
 5. Run the FastAPI development server:
    ```bash
-   uvicorn app.main:app --reload --port 8005
+   uvicorn app.main:app --reload --port 8000
    ```
    *Note: On startup, the backend automatically seeds a local SQLite database (`mai_platform.db`) with mock tables and data representing key MES structures.*
 
@@ -164,7 +221,7 @@ chmod +x scripts/start.sh
    ```bash
    npm run dev
    ```
-4. Access the web dashboard at [http://localhost:5173](http://localhost:5173). Log in with:
+4. Access the web dashboard at [http://localhost:3000](http://localhost:3000). Log in with:
    - **Username**: `mfg_head`
    - **Password**: `mfg123`
 

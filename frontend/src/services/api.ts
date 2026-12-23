@@ -331,9 +331,9 @@ export const pluginService = {
     });
     return res.data;
   },
-  getConnectorTelemetry: async (pluginId: string, minutes = 30, limit = 5000, signal?: AbortSignal) => {
+  getConnectorTelemetry: async (pluginId: string, minutes = 30, limit = 5000, measurement = '', signal?: AbortSignal) => {
     const res = await api.get(`/plugins/${encodeURIComponent(pluginId)}/telemetry`, {
-      params: { minutes, limit }, signal, timeout: 15000,
+      params: { minutes, limit, ...(measurement ? { measurement } : {}) }, signal, timeout: 15000,
     });
     return res.data;
   },

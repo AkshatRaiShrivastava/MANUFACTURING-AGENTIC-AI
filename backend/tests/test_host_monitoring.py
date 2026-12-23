@@ -169,6 +169,35 @@ class HostTelemetryTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(payload['sample_count'], 2)
         self.assertNotIn('time', payload['samples'][0]['fields'])
         self.assertNotIn('host', payload['samples'][0]['fields'])
+        self.assertTrue(all('LIMIT 600' in call.args[0] for call in query.call_args_list))
+
+    @patch("app.host_telemetry.query_influxdb3_sql_async")
+    async def test_connector_measurement_filter_queries_selected_table_directly(self, query):
+        query.return_value = [
+            {'time': '2026-11-17T10:00:00Z', 'host': 'fedora', 'fan': 'cpu_fan', 'rpm': 2700},
+            {'time': '2026-11-17T10:00:00Z', 'host': 'fedora', 'fan': 'gpu_fan', 'rpm': 2500},
+        ]
+        payload = await connector_payload(
+            None,
+            'iiiot-veda-sensors-monitoring',
+            ['iiiot_veda_sensors', 'iiiot_veda_asus_fans'],
+            limit=5000,
+            measurement='iiiot_veda_asus_fans',
+        )
+        self.assertEqual(query.call_count, 1)
+        self.assertIn('FROM "iiiot_veda_asus_fans"', query.call_args.args[0])
+        self.assertIn('LIMIT 5000', query.call_args.args[0])
+        self.assertEqual([row['fields']['fan'] for row in payload['samples']], ['cpu_fan', 'gpu_fan'])
+        self.assertEqual(payload['measurements'], ['iiiot_veda_asus_fans', 'iiiot_veda_sensors'])
+
+    async def test_connector_measurement_filter_rejects_unknown_table(self):
+        with self.assertRaisesRegex(ValueError, 'Unsupported connector telemetry measurement'):
+            await connector_payload(
+                None,
+                'iiiot-veda-sensors-monitoring',
+                ['iiiot_veda_sensors', 'iiiot_veda_asus_fans'],
+                measurement='injected_table',
+            )
 
     async def test_connector_table_allowlist(self):
         with self.assertRaises(ValueError):
@@ -193,7 +222,7 @@ class BundleTests(unittest.TestCase):
             'influxdb': {'prometheus'}, 'internal': {'internal'}, 'github': {'github'},
             'exec': {'exec'}, 'execd': {'execd'}, 'file': {'file'}, 'socket-listener': {'socket_listener'},
             'http': {'http'}, 'http-listener': {'http_listener_v2'},
-            'nvidia': {'nvidia_smi'}, 's7': {'s7comm'}, 'syslog': {'syslog'},
+            'nvidia': {'nvidia_smi'}, 'sensors': {'sensors', 'exec'}, 's7': {'s7comm'}, 'syslog': {'syslog'},
             'cisco-telemetry': {'cisco_telemetry_mdt'}, 'system': {'system'},
             'opentelemetry': {'opentelemetry'}, 'nginx': {'nginx'}, 'csv': {'file'}, 'grok': {'tail'},
         }
@@ -242,7 +271,7 @@ class BundleTests(unittest.TestCase):
                                     script = archive.read('payload/install.ps1').decode()
                                     self.assertIn('--config-directory $ConfigDir', script)
                                     self.assertIn('IIIOT-Veda Setup', script)
-                                self.assertEqual(manifest['bundle_revision'], 8)
+                                self.assertEqual(manifest['bundle_revision'], 9)
                             elif target == 'linux-deb':
                                 self.assertTrue(result['filename'].endswith('.deb'))
                                 listing = subprocess.run(['ar', 't', result['path']], check=True, capture_output=True, text=True).stdout
@@ -273,7 +302,19 @@ class BundleTests(unittest.TestCase):
                         manifest = json.loads(archive.read('payload/manifest.json'))
                     self.assertIn(input_name, config['inputs'])
                     self.assertEqual(manifest['measurement'], measurement)
-                    self.assertEqual(manifest['bundle_revision'], 8)
+                    self.assertEqual(manifest['bundle_revision'], 9)
+
+    def test_sensors_config_is_read_only_and_discovers_asus_hwmon(self):
+        config = _connector_config('sensors')
+        parsed = tomllib.loads(config)
+        self.assertEqual(parsed['inputs']['sensors'][0]['name_override'], 'iiiot_veda_sensors')
+        command = parsed['inputs']['exec'][0]['commands'][0]
+        self.assertIn('/sys/class/hwmon/hwmon*', command[-1])
+        self.assertNotIn('pwm', command[-1])
+
+    def test_sensors_bundle_rejects_non_linux_targets(self):
+        with self.assertRaisesRegex(ValueError, 'requires a Linux target'):
+            build_bundle('windows', 'x86_64', Path('unused'), Path('unused'), 'sensors')
 
     def test_invalid_plugin_rejected(self):
         with self.assertRaises(ValueError): build_bundle('linux-rpm', 'x86_64', Path('unused'), Path('unused'), 'unknown')

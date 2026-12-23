@@ -121,7 +121,6 @@ services:
       INFLUX_MACHINE_CODE: ${INFLUX_MACHINE_CODE:-INFLUX-01}
       JWT_SECRET_KEY: ${JWT_SECRET_KEY:?Set JWT_SECRET_KEY in .env}
       REPORT_APPROVAL_EMAIL_SECRET: ${REPORT_APPROVAL_EMAIL_SECRET:?Set REPORT_APPROVAL_EMAIL_SECRET in .env}
-      MAI_LICENSE_PUBLIC_KEY: ${MAI_LICENSE_PUBLIC_KEY:-}
       MAI_LICENSE_FILE: /app/licenses/customer.lic
       MAI_LICENSE_GRACE_DAYS: "7"
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
@@ -146,10 +145,10 @@ services:
       init-postgres-manufacturing: {condition: service_completed_successfully}
       init-postgres-video: {condition: service_completed_successfully}
       init-sqlserver: {condition: service_completed_successfully}
-    ports: ["${BACKEND_PORT:-8005}:8005"]
+    ports: ["${BACKEND_PORT:-8000}:8000"]
     networks: [mai_internal]
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8005/health', timeout=5)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
       interval: 10s
       timeout: 5s
       retries: 12
@@ -158,7 +157,7 @@ services:
   frontend:
     build: {context: ./frontend, dockerfile: Dockerfile}
     restart: unless-stopped
-    ports: ["${APP_PORT:-3005}:80"]
+    ports: ["${APP_PORT:-3000}:80"]
     depends_on:
       backend: {condition: service_healthy}
     networks: [mai_internal]

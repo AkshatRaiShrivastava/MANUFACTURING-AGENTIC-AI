@@ -26,7 +26,7 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
-PLUGINS = {"cpu", "memory", "disk", "network", "mqtt", "modbus", "opcua", "network-diagnostics", "email-monitoring", "server-monitoring", "desktop-monitoring", "docker", "kubernetes", "mongodb", "mysql", "redis", "sql", "sqlserver", "postgresql", "win-eventlog", "influxdb", "internal", "github", "exec", "execd", "file", "socket-listener", "http", "http-listener", "nvidia", "s7", "syslog", "cisco-telemetry", "system", "opentelemetry", "nginx", "csv", "grok"}
+PLUGINS = {"cpu", "memory", "disk", "network", "mqtt", "modbus", "opcua", "network-diagnostics", "email-monitoring", "server-monitoring", "desktop-monitoring", "docker", "kubernetes", "mongodb", "mysql", "redis", "sql", "sqlserver", "postgresql", "win-eventlog", "influxdb", "internal", "github", "exec", "execd", "file", "socket-listener", "http", "http-listener", "nvidia", "sensors", "s7", "syslog", "cisco-telemetry", "system", "opentelemetry", "nginx", "csv", "grok"}
 
 
 def _host_base_config() -> str:
@@ -57,7 +57,7 @@ def _output_config() -> str:
 
 def _connector_config(plugin: str) -> str:
     if plugin == "monitoring":
-        children = ("disk", "network", "mqtt", "modbus", "opcua", "network-diagnostics", "email-monitoring", "server-monitoring", "desktop-monitoring", "docker", "kubernetes", "mongodb", "mysql", "redis", "sql", "sqlserver", "postgresql", "influxdb", "internal", "github", "exec", "execd", "file", "socket-listener", "http", "http-listener", "nvidia", "s7", "syslog", "cisco-telemetry", "system", "opentelemetry", "nginx", "csv", "grok")
+        children = ("disk", "network", "mqtt", "modbus", "opcua", "network-diagnostics", "email-monitoring", "server-monitoring", "desktop-monitoring", "docker", "kubernetes", "mongodb", "mysql", "redis", "sql", "sqlserver", "postgresql", "influxdb", "internal", "github", "exec", "execd", "file", "socket-listener", "http", "http-listener", "nvidia", "sensors", "s7", "syslog", "cisco-telemetry", "system", "opentelemetry", "nginx", "csv", "grok")
         return "\n".join(_connector_config(child).rstrip() for child in children) + "\n"
     configs = {
         "cpu": "",
@@ -371,6 +371,20 @@ def _connector_config(plugin: str) -> str:
   name_override = "iiiot_veda_nvidia"
   bin_path = "/usr/bin/nvidia-smi"
   timeout = "5s"
+''',
+        "sensors": '''# Linux hardware telemetry from lm-sensors. This configuration is read-only.
+# Install lm_sensors (RPM) or lm-sensors (Debian/Ubuntu) and run sensors-detect once.
+[[inputs.sensors]]
+  name_override = "iiiot_veda_sensors"
+  timeout = "5s"
+
+# Some ASUS laptops expose real fan RPM in sysfs even when `sensors` reports 0.
+# Discover the ASUS hwmon directory dynamically and only read fan attributes.
+[[inputs.exec]]
+  name_override = "iiiot_veda_asus_fans"
+  commands = [["/bin/bash", "-c", 'for d in /sys/class/hwmon/hwmon*; do n=$(cat $d/name 2>/dev/null || true); case $n in asus*|*asus*) for f in $d/fan*_input; do [ -r $f ] || continue; b=${f##*/}; i=${b#fan}; i=${i%_input}; v=$(cat $f); l=$(cat $d/fan${i}_label 2>/dev/null || printf fan%s $i); printf "asus_fan,fan=%s rpm=%si\\n" "$l" "$v"; done;; esac; done']]
+  timeout = "5s"
+  data_format = "influx"
 ''',
         "s7": '''# Siemens S7 PLC example. Replace the address and field definitions.
 [[inputs.s7comm]]
@@ -748,7 +762,8 @@ def _build_deb(staging: Path, bundle_path: Path, plugin: str, architecture: str)
         control_dir = Path(temporary) / "control"
         control_dir.mkdir()
         deb_arch = "arm64" if architecture == "arm64" else "amd64"
-        (control_dir / "control").write_text(f'''Package: iiiot-veda-{plugin}\nVersion: 1.0.0\nArchitecture: {deb_arch}\nMaintainer: IIIOT-Veda\nDepends: zenity, policykit-1, bash\nDescription: IIIOT-Veda graphical setup for {plugin}\n''', encoding="utf-8")
+        sensor_dependency = ", lm-sensors" if plugin == "sensors" else ""
+        (control_dir / "control").write_text(f'''Package: iiiot-veda-{plugin}\nVersion: 1.0.0\nArchitecture: {deb_arch}\nMaintainer: IIIOT-Veda\nDepends: zenity, policykit-1, bash{sensor_dependency}\nDescription: IIIOT-Veda graphical setup for {plugin}\n''', encoding="utf-8")
         postinst = control_dir / "postinst"
         postinst.write_text(f'''#!/bin/sh
 user="${{SUDO_USER:-$(logname 2>/dev/null || true)}}"
@@ -778,7 +793,8 @@ def _build_rpm(staging: Path, bundle_path: Path, plugin: str, architecture: str)
         package_name = f"iiiot-veda-{plugin}"
         rpm_arch = "noarch"
         spec = top / "SPECS" / f"{package_name}.spec"
-        spec.write_text(f'''Name: {package_name}\nVersion: 1.0.0\nRelease: 1\nSummary: IIIOT-Veda graphical setup for {plugin}\nLicense: Proprietary\nBuildArch: {rpm_arch}\nRequires: zenity, polkit, bash\n%description\nIIIOT-Veda graphical setup for {plugin}.\n%install\nmkdir -p %{{buildroot}}\ncp -a %{{_sourcedir}}/payload/. %{{buildroot}}/\n%post\nuser="${{SUDO_USER:-$(logname 2>/dev/null || true)}}"\nif [ -n "$user" ] && command -v runuser >/dev/null 2>&1; then\n  runuser -u "$user" -- env DISPLAY="${{DISPLAY:-:0}}" /usr/bin/iiiot-veda-setup-{plugin} >/tmp/iiiot-veda-{plugin}-setup.log 2>&1 &\nfi\n%files\n/opt/iiiot-veda/{plugin}\n/usr/bin/iiiot-veda-setup-{plugin}\n/usr/share/applications/iiiot-veda-{plugin}.desktop\n''', encoding="utf-8")
+        sensor_dependency = "\nRequires: lm_sensors" if plugin == "sensors" else ""
+        spec.write_text(f'''Name: {package_name}\nVersion: 1.0.0\nRelease: 1\nSummary: IIIOT-Veda graphical setup for {plugin}\nLicense: Proprietary\nBuildArch: {rpm_arch}\nRequires: zenity, polkit, bash{sensor_dependency}\n%description\nIIIOT-Veda graphical setup for {plugin}.\n%install\nmkdir -p %{{buildroot}}\ncp -a %{{_sourcedir}}/payload/. %{{buildroot}}/\n%post\nuser="${{SUDO_USER:-$(logname 2>/dev/null || true)}}"\nif [ -n "$user" ] && command -v runuser >/dev/null 2>&1; then\n  runuser -u "$user" -- env DISPLAY="${{DISPLAY:-:0}}" /usr/bin/iiiot-veda-setup-{plugin} >/tmp/iiiot-veda-{plugin}-setup.log 2>&1 &\nfi\n%files\n/opt/iiiot-veda/{plugin}\n/usr/bin/iiiot-veda-setup-{plugin}\n/usr/share/applications/iiiot-veda-{plugin}.desktop\n''', encoding="utf-8")
         subprocess.run(["rpmbuild", "--define", f"_topdir {top}", "--define", f"_tmppath {top / 'TMP'}", "-bb", str(spec)], check=True, capture_output=True, text=True)
         built = next((top / "RPMS").rglob("*.rpm"))
         shutil.copy2(built, bundle_path)
@@ -871,6 +887,8 @@ def build_bundle(target_os: str, architecture: str, telegraf_installer: Path, ou
         raise ValueError(f"Unsupported target OS/package type: {target_os}")
     if plugin == "win-eventlog" and target_os != "windows":
         raise ValueError("Windows Event Log monitoring requires a Windows target")
+    if plugin == "sensors" and not target_os.startswith("linux-"):
+        raise ValueError("Hardware sensors monitoring requires a Linux target")
     if architecture not in ARCHITECTURES:
         raise ValueError(f"Unsupported architecture: {architecture}")
     installer = telegraf_installer.resolve()
@@ -914,6 +932,7 @@ def build_bundle(target_os: str, architecture: str, telegraf_installer: Path, ou
             "mongodb": ["iiiot_veda_mongodb"], "mysql": ["iiiot_veda_mysql"], "redis": ["iiiot_veda_redis"],
             "sql": ["iiiot_veda_sql"], "sqlserver": ["iiiot_veda_sqlserver"], "postgresql": ["iiiot_veda_postgresql"], "win-eventlog": ["iiiot_veda_win_eventlog"], "influxdb": ["iiiot_veda_influxdb"], "internal": ["iiiot_veda_internal"], "github": ["iiiot_veda_github"], "exec": ["iiiot_veda_exec"], "execd": ["iiiot_veda_execd"], "file": ["iiiot_veda_file"], "socket-listener": ["iiiot_veda_socket_listener"],
             "http": ["iiiot_veda_http"], "http-listener": ["iiiot_veda_http_listener"], "nvidia": ["iiiot_veda_nvidia"],
+            "sensors": ["iiiot_veda_sensors", "iiiot_veda_asus_fans"],
             "s7": ["iiiot_veda_s7"], "syslog": ["iiiot_veda_syslog"], "cisco-telemetry": ["iiiot_veda_cisco_telemetry"],
             "system": ["iiiot_veda_system_extended"], "opentelemetry": ["iiiot_veda_opentelemetry"],
             "nginx": ["iiiot_veda_nginx"], "csv": ["iiiot_veda_csv"], "grok": ["iiiot_veda_grok"],
@@ -929,7 +948,7 @@ def build_bundle(target_os: str, architecture: str, telegraf_installer: Path, ou
             "telemetry_destination": "influxdb3",
             "measurement": tables[0],
             "measurements": tables,
-            "bundle_revision": 8,
+            "bundle_revision": 9,
         }
         (staging / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
 

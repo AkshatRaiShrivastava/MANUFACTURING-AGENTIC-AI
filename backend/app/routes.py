@@ -145,6 +145,7 @@ ADDITIONAL_MONITORING_SPECS = {
     "iiiot-veda-http-monitoring": {"kind": "http", "input": "http", "table": "iiiot_veda_http", "tables": ["iiiot_veda_http"], "label": "HTTP metric collection"},
     "iiiot-veda-http-listener": {"kind": "http-listener", "input": "http_listener_v2", "table": "iiiot_veda_http_listener", "tables": ["iiiot_veda_http_listener"], "label": "HTTP metric listener"},
     "iiiot-veda-nvidia-monitoring": {"kind": "nvidia", "input": "nvidia_smi", "table": "iiiot_veda_nvidia", "tables": ["iiiot_veda_nvidia"], "label": "NVIDIA GPU monitoring"},
+    "iiiot-veda-sensors-monitoring": {"kind": "sensors", "input": "sensors", "table": "iiiot_veda_sensors", "tables": ["iiiot_veda_sensors", "iiiot_veda_asus_fans"], "label": "Hardware sensors monitoring", "name": "IIIOT-Veda Hardware Sensors Monitoring"},
     "iiiot-veda-s7-monitoring": {"kind": "s7", "input": "s7comm", "table": "iiiot_veda_s7", "tables": ["iiiot_veda_s7"], "label": "Siemens S7 monitoring"},
     "iiiot-veda-syslog-ingestion": {"kind": "syslog", "input": "syslog", "table": "iiiot_veda_syslog", "tables": ["iiiot_veda_syslog"], "label": "Syslog ingestion"},
     "iiiot-veda-cisco-telemetry": {"kind": "cisco-telemetry", "input": "cisco_telemetry_mdt", "table": "iiiot_veda_cisco_telemetry", "tables": ["iiiot_veda_cisco_telemetry"], "label": "Cisco model-driven telemetry"},
@@ -170,7 +171,7 @@ HOST_PLUGIN_SPECS = {
     **ADDITIONAL_MONITORING_SPECS,
 }
 PLUGIN_CATALOG_IDS = tuple(plugin_id for plugin_id in HOST_PLUGIN_SPECS if plugin_id != MONITORING_PLUGIN_ID)
-CONFIGURABLE_MONITORING_KINDS = ("mqtt", "modbus", "opcua", "network-diagnostics", "email-monitoring", "server-monitoring", "desktop-monitoring", "docker", "kubernetes", "mongodb", "mysql", "redis", "sql", "sqlserver", "postgresql", "win-eventlog", "influxdb", "internal", "github", "exec", "execd", "file", "socket-listener", "http", "http-listener", "nvidia", "s7", "syslog", "cisco-telemetry", "system", "opentelemetry", "nginx", "csv", "grok")
+CONFIGURABLE_MONITORING_KINDS = ("mqtt", "modbus", "opcua", "network-diagnostics", "email-monitoring", "server-monitoring", "desktop-monitoring", "docker", "kubernetes", "mongodb", "mysql", "redis", "sql", "sqlserver", "postgresql", "win-eventlog", "influxdb", "internal", "github", "exec", "execd", "file", "socket-listener", "http", "http-listener", "nvidia", "sensors", "s7", "syslog", "cisco-telemetry", "system", "opentelemetry", "nginx", "csv", "grok")
 OPTIONAL_MONITORING_KINDS = set(CONFIGURABLE_MONITORING_KINDS) - {"mqtt", "modbus", "opcua", "network-diagnostics", "email-monitoring", "server-monitoring", "desktop-monitoring"}
 
 
@@ -471,6 +472,8 @@ def _seed_default_plugins() -> None:
         })
         if spec["kind"] == "win-eventlog":
             connector["supported_os"] = ["windows"]
+        elif spec["kind"] == "sensors":
+            connector["supported_os"] = ["linux-rpm", "linux-deb"]
         PLUGIN_CATALOG.setdefault(plugin_id, connector)
     monitoring = copy.deepcopy(cpu)
     monitoring.update({
@@ -1998,7 +2001,14 @@ async def delete_plugin_installer(asset_id: str, db: AsyncSession = Depends(get_
     asset = await db.get(PluginInstallerAsset, asset_id)
     if not asset:
         raise HTTPException(status_code=404, detail="Installation file not found")
-    in_use = (await db.execute(select(func.count(PluginRegistration.id)).where(PluginRegistration.installer_path == asset.storage_path))).scalar() or 0
+    # A removed plugin keeps its historical installer reference for auditability.
+    # Only an actively registered plugin should prevent deleting a reusable asset.
+    in_use = (await db.execute(
+        select(func.count(PluginRegistration.id)).where(
+            PluginRegistration.installer_path == asset.storage_path,
+            PluginRegistration.installation_status != "not_registered",
+        )
+    )).scalar() or 0
     if in_use:
         raise HTTPException(status_code=409, detail="This installation file is used by a registered plugin")
     Path(asset.storage_path).unlink(missing_ok=True)
@@ -2057,6 +2067,8 @@ async def register_plugin(
     target_os, architecture, filename = asset.target_os, asset.architecture, asset.filename
     if plugin_id == "iiiot-veda-win-eventlog-monitoring" and target_os != "windows":
         raise HTTPException(status_code=422, detail="Windows Event Log monitoring requires a Windows installer")
+    if plugin_id == "iiiot-veda-sensors-monitoring" and not target_os.startswith("linux-"):
+        raise HTTPException(status_code=422, detail="Hardware sensors monitoring requires a Linux installer")
     installer_path, size_bytes, checksum = Path(asset.storage_path), asset.size_bytes, asset.checksum_sha256
 
     row = await db.get(PluginRegistration, plugin_id)
@@ -2534,6 +2546,7 @@ async def get_connector_telemetry(
     plugin_id: str,
     minutes: int = 30,
     limit: int = 1200,
+    measurement: str | None = None,
     db: AsyncSession = Depends(get_db),
 ) -> Dict[str, Any]:
     """Return normalized rows for host, network, messaging, and industrial connectors."""
@@ -2541,8 +2554,11 @@ async def get_connector_telemetry(
         raise HTTPException(status_code=404, detail="Connector telemetry endpoint not found")
     from .host_telemetry import connector_payload
     spec = HOST_PLUGIN_SPECS[plugin_id]
+    supported_measurements = {table.removeprefix("telegraf_") for table in spec["tables"]}
+    if measurement and measurement not in supported_measurements:
+        raise HTTPException(status_code=422, detail="Unsupported connector telemetry measurement")
     try:
-        return await connector_payload(db, plugin_id, spec["tables"], minutes, limit)
+        return await connector_payload(db, plugin_id, spec["tables"], minutes, limit, measurement)
     except Exception as exc:
         await db.rollback()
         logging.getLogger(__name__).warning("%s telemetry query failed: %s", spec["label"], type(exc).__name__)
@@ -2566,7 +2582,7 @@ async def download_plugin(plugin_id: str, db: AsyncSession = Depends(get_db)):
         "macos": ".dmg" if row.installer_filename.lower().endswith(".dmg") else ".pkg",
     }.get(row.target_os, "")
     bundle_has_current_format = bool(existing_path and str(existing_path).lower().endswith(expected_bundle_suffix))
-    if not existing_path or not existing_path.is_file() or not bundle_is_influxdb or not bundle_has_current_format or (row.metadata_json or {}).get("bundle_revision") != 7:
+    if not existing_path or not existing_path.is_file() or not bundle_is_influxdb or not bundle_has_current_format or (row.metadata_json or {}).get("bundle_revision") != 9:
         bundle = _generate_plugin_bundle(row)
         row.bundle_filename = str(bundle["filename"])
         row.bundle_path = str(bundle["path"])
@@ -2575,7 +2591,7 @@ async def download_plugin(plugin_id: str, db: AsyncSession = Depends(get_db)):
         row.metadata_json = {
             **(row.metadata_json or {}),
             "telemetry_destination": "influxdb3",
-            "bundle_revision": 7,
+            "bundle_revision": 9,
             "bundle_format": "single-executable" if row.target_os == "windows" else "archive",
         }
         await db.commit()

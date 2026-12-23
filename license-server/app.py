@@ -99,7 +99,7 @@ def create_license():
             "product": request.form.get("product", "MANUFACTURING_AGENTIC_AI"),
             "license_type": request.form.get("license_type", "ANNUAL"),
             "expires_at": request.form.get("expiry_date"),
-            "installation_id": request.form.get("installation_binding", "INSTALL-DEFAULT"),
+            "installation_id": request.form.get("installation_binding", "").strip(),
             "features": request.form.getlist("features"),
             "max_users": int(request.form.get("max_users", 50)),
             "notes": request.form.get("notes", ""),

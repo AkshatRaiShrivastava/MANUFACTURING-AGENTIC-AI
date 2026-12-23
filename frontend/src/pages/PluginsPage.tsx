@@ -54,7 +54,6 @@ const TARGET_OS_OPTIONS = [
 ];
 
 const targetOsLabel = (value?: string) => TARGET_OS_OPTIONS.find((option) => option.value === value)?.label || value || 'Not selected';
-const isConnected = (plugin: SimplePlugin) => plugin.installation_status === 'connected';
 
 const iconFor = (name: string) => {
   const icon = name?.toLowerCase() || '';
@@ -82,7 +81,6 @@ const defaultPluginForm = {
 export const PluginsPage: React.FC = () => {
   const navigate = useNavigate();
   const [plugins, setPlugins] = useState<SimplePlugin[]>([]);
-  const [tab, setTab] = useState<'connected' | 'new'>('connected');
   const [wizardPlugin, setWizardPlugin] = useState<SimplePlugin | null>(null);
   const [showRegister, setShowRegister] = useState(false);
   const [form, setForm] = useState(defaultPluginForm);
@@ -116,8 +114,11 @@ export const PluginsPage: React.FC = () => {
     }).catch(() => undefined);
   }, [showRegister]);
 
-  const connectedPlugins = useMemo(() => plugins.filter(isConnected), [plugins]);
-  const newPlugins = useMemo(() => plugins.filter((plugin) => !isConnected(plugin)), [plugins]);
+  // Keep registered but disconnected plugins visible so their Run/Manage actions
+  // remain available for troubleshooting. Registration candidates are shown only
+  // inside the Add Plugin selector.
+  const connectedPlugins = useMemo(() => plugins.filter((plugin) => plugin.installation_status !== 'not_registered'), [plugins]);
+  const availablePlugins = useMemo(() => plugins.filter((plugin) => plugin.installation_status === 'not_registered'), [plugins]);
 
   const upsertPlugin = (updated: SimplePlugin) => {
     setPlugins((current) => current.some((item) => item.id === updated.id)
@@ -125,7 +126,7 @@ export const PluginsPage: React.FC = () => {
       : [updated, ...current]);
   };
   const openRegistration = (plugin?: SimplePlugin) => {
-    const selected = plugin || newPlugins[0];
+    const selected = plugin || availablePlugins[0];
     if (selected) setForm({ ...defaultPluginForm, plugin_id: selected.id, name: selected.name, short_description: selected.short_description || '', detailed_description: selected.detailed_description || '' });
     setShowRegister(true);
     void pluginService.listInstallerAssets().then((data) => { const list = Array.isArray(data) ? data : []; setInstallerAssets(list); setInstallerAssetId(list[0]?.id || ''); });
@@ -165,7 +166,6 @@ export const PluginsPage: React.FC = () => {
       const result = await pluginService.remove(plugin.id);
       const updated = await pluginService.getById(plugin.id);
       upsertPlugin(updated);
-      setTab('new');
       if (wizardPlugin?.id === plugin.id) setWizardPlugin(null);
       if (result.config_cleanup === 'pending') window.alert('Plugin removed. Config cleanup is queued for the Windows startup task.');
     } catch (error: any) {
@@ -214,12 +214,12 @@ export const PluginsPage: React.FC = () => {
       </div>
 
       <div className="mb-6 flex w-fit gap-2 rounded-xl border border-border-color bg-panel p-1.5">
-        {(['connected', 'new'] as const).map((value) => <button key={value} onClick={() => setTab(value)} className={`rounded-lg px-4 py-2 text-[12.5px] font-bold cursor-pointer ${tab === value ? 'bg-navy-900 text-white' : 'text-muted'}`}>{value === 'connected' ? 'Connected Plugins' : 'Available Plugins'}</button>)}
+        <span className="rounded-lg bg-navy-900 px-4 py-2 text-[12.5px] font-bold text-white">Connected Plugins</span>
       </div>
 
-      {loading ? <div className="rounded-2xl border border-border-color bg-panel p-10 text-center text-[13px] text-muted">Loading plugin catalog…</div> : tab === 'connected' ? <PluginGrid plugins={connectedPlugins} connected onRegister={openRegistration} onSetup={setWizardPlugin} onRun={handleRun} onRemove={handleRemove} onToggle={handleToggle} runningPluginId={runningPluginId} removingPluginId={removingPluginId} togglingPluginId={togglingPluginId} runResults={runResults} /> : <AvailablePluginsPanel count={newPlugins.length} onAdd={() => openRegistration()} />}
+      {loading ? <div className="rounded-2xl border border-border-color bg-panel p-10 text-center text-[13px] text-muted">Loading plugin catalog…</div> : <PluginGrid plugins={connectedPlugins} connected onRegister={openRegistration} onSetup={setWizardPlugin} onRun={handleRun} onRemove={handleRemove} onToggle={handleToggle} runningPluginId={runningPluginId} removingPluginId={removingPluginId} togglingPluginId={togglingPluginId} runResults={runResults} />}
 
-      {showRegister && <RegisterPluginDialog plugins={newPlugins} assets={installerAssets} assetId={installerAssetId} setAssetId={setInstallerAssetId} form={form} setForm={setForm} busy={registering} error={registerError} onClose={() => { setShowRegister(false); setRegisterError(null); }} onRegister={handleRegister} />}
+      {showRegister && <RegisterPluginDialog plugins={availablePlugins} assets={installerAssets} assetId={installerAssetId} setAssetId={setInstallerAssetId} form={form} setForm={setForm} busy={registering} error={registerError} onClose={() => { setShowRegister(false); setRegisterError(null); }} onRegister={handleRegister} />}
       {wizardPlugin && <PluginSetupDialog plugin={wizardPlugin} onClose={() => setWizardPlugin(null)} onUpdated={upsertPlugin} />}
     </div>
   );
@@ -242,8 +242,6 @@ const PluginGrid: React.FC<{ plugins: SimplePlugin[]; connected: boolean; onRegi
     })}
   </div>
 );
-
-const AvailablePluginsPanel: React.FC<{ count: number; onAdd: () => void }> = ({ count, onAdd }) => <div className="rounded-2xl border border-dashed border-border-color bg-panel px-6 py-16 text-center"><div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-teal/10 text-teal"><Plus className="h-6 w-6" /></div><h2 className="mt-4 font-head text-xl font-bold text-ink">Add a plugin</h2><p className="mx-auto mt-2 max-w-lg text-sm leading-relaxed text-muted">Choose from {count} available plugins. Registration, installation-file selection and configuration will happen in the setup flow.</p><button onClick={onAdd} className="mt-6 inline-flex items-center gap-2 rounded-xl bg-teal px-5 py-3 text-sm font-bold text-navy-900"><Plus className="h-4 w-4" />Add Plugin</button></div>;
 
 const RegisterPluginDialog: React.FC<{ plugins: SimplePlugin[]; assets: InstallerAsset[]; assetId: string; setAssetId: (id: string) => void; form: typeof defaultPluginForm; setForm: React.Dispatch<React.SetStateAction<typeof defaultPluginForm>>; busy: boolean; error: string | null; onClose: () => void; onRegister: () => void }> = ({ plugins, assets, assetId, setAssetId, form, setForm, busy, error, onClose, onRegister }) => {
   const asset = assets.find(item => item.id === assetId);
@@ -276,7 +274,6 @@ const PluginSetupDialog: React.FC<{ plugin: SimplePlugin; onClose: () => void; o
   const [step, setStep] = useState<0 | 1>(0);
   const [system, setSystem] = useState<CurrentSystem | null>(null);
   const [downloaded, setDownloaded] = useState(false);
-  const [confirmed, setConfirmed] = useState(plugin.installation_status === 'waiting_for_data' || plugin.connection_status === 'connected');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -314,7 +311,7 @@ const PluginSetupDialog: React.FC<{ plugin: SimplePlugin; onClose: () => void; o
       document.body.appendChild(anchor); anchor.click(); anchor.remove();
       URL.revokeObjectURL(objectUrl);
       setDownloaded(true);
-      setMessage('Graphical installer downloaded. Open it, complete the configuration and permission steps, then confirm installation.');
+      setMessage('Graphical installer downloaded. Open it, complete the configuration and permission steps, then return here and verify the plugin.');
     } catch (reason: any) {
       let detail = reason?.response?.data?.detail;
       if (!detail && reason?.response?.data instanceof Blob) {
@@ -327,21 +324,6 @@ const PluginSetupDialog: React.FC<{ plugin: SimplePlugin; onClose: () => void; o
     } finally {
       setBusy(false);
     }
-  };
-
-  const confirmInstallation = async () => {
-    if (!system) return;
-    setBusy(true); setError(null);
-    try {
-      const preflight = await pluginService.preflight(plugin.id, { operating_system: system.operating_system, architecture: system.architecture });
-      if (preflight.status !== 'pass') {
-        const failures = (preflight.checks || []).filter((check: any) => !check.passed).map((check: any) => check.message).join(' ');
-        throw new Error(failures || 'The installer is not compatible with this system.');
-      }
-      const result = await pluginService.install(plugin.id, { confirmed: true, hostname: system.hostname });
-      setConfirmed(true); setMessage(result.message); onUpdated(await pluginService.getById(plugin.id));
-    } catch (reason: any) { setError(reason?.response?.data?.detail || reason?.message || 'Unable to confirm installation.'); }
-    finally { setBusy(false); }
   };
 
   const verify = async () => {
@@ -370,7 +352,7 @@ const PluginSetupDialog: React.FC<{ plugin: SimplePlugin; onClose: () => void; o
     </> : <>
       <div className="rounded-2xl border border-border-color bg-panel p-4"><div className="space-y-4 text-[12px] text-muted"><SystemDetail label="Plugin" value={plugin.name} /><SystemDetail label="Setup mode" value="Manual" /><SystemDetail label="Target" value={system?.hostname || 'Unknown'} /><SystemDetail label="Target OS" value={targetOsLabel(plugin.target_os)} /><SystemDetail label="Architecture" value={plugin.supported_architectures?.[0] || 'Unknown'} /><SystemDetail label="IIIOT-Veda installer" value={brandedFilename(plugin.installer?.filename)} /><SystemDetail label="Overall plugin bundle" value={brandedFilename(plugin.overall_installer?.filename, expectedBundleName)} /><SystemDetail label="Destination" value="InfluxDB 3" /></div><div className={`mt-5 rounded-xl border p-3 ${compatible ? 'border-green/20 bg-green-tint' : 'border-red-200 bg-red-50'}`}><div className="flex items-center gap-2 text-[12px] font-bold text-ink"><Activity className="h-4 w-4 text-teal" /> Preflight and approval status</div><div className={`mt-2 flex items-center gap-2 text-[11.5px] ${compatible ? 'text-green' : 'text-red-600'}`}><CheckCircle2 className="h-4 w-4" /> {compatible ? 'Administrator approval and host prerequisites are available.' : 'The current machine is not compatible with this plugin bundle.'}</div></div></div>
       {!!Object.keys(configs).length && <div className="mt-5 rounded-2xl border border-border-color bg-panel p-4"><div className="flex items-center justify-between gap-3"><div><div className="font-bold text-ink">Use-case configuration</div><p className="mt-1 text-[11px] text-muted">Set installation defaults now. The graphical installer asks for these settings again, and they remain editable after installation.</p></div><button onClick={() => void saveConfigs()} disabled={busy} className="rounded-lg bg-teal px-3 py-2 text-[11px] font-bold text-navy-900">{configSaved ? 'Saved' : 'Save configuration'}</button></div><div className="mt-3 space-y-3">{Object.entries(configs).map(([kind, item]) => <details key={kind} open className="rounded-xl border border-border-color bg-white p-3"><summary className="cursor-pointer text-[12px] font-bold capitalize text-ink">{kind.replaceAll('-', ' ')}</summary><textarea value={item.config} onChange={(event) => setConfigs(current => ({ ...current, [kind]: { ...item, config: event.target.value } }))} rows={10} className="mt-3 w-full rounded-lg border border-border-color bg-[#0F172A] p-3 font-mono text-[10px] text-slate-100" /></details>)}</div></div>}
-      <div className="mt-5 grid gap-3 md:grid-cols-3"><ActionCard number="1" title="Download installer" description="Generate one native installer for this use case and target OS."><button onClick={() => void download()} disabled={!compatible || busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-navy-900 px-3 py-2.5 text-[11.5px] font-bold text-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"><Download className="h-4 w-4" /> {downloaded ? 'Downloaded' : 'Download Installer'}</button></ActionCard><ActionCard number="2" title="Complete setup UI" description="Open the downloaded file and finish configuration, paths and permissions in its setup wizard."><button onClick={() => void confirmInstallation()} disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-navy-900 px-3 py-2.5 text-[11.5px] font-bold text-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"><CheckCircle2 className="h-4 w-4" /> {confirmed ? 'Confirmed' : 'Confirm Installation'}</button></ActionCard><ActionCard number="3" title="Verify plugin" description="Verify installation, service health and InfluxDB access. A sample metric is not required."><button onClick={() => void verify()} disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-navy-900 px-3 py-2.5 text-[11.5px] font-bold text-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"><Activity className="h-4 w-4" /> Verify Plugin</button></ActionCard></div>
+      <div className="mt-5 grid gap-3 md:grid-cols-2"><ActionCard number="1" title="Download installer" description="Generate one native installer for this use case and target OS."><button onClick={() => void download()} disabled={!compatible || busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-navy-900 px-3 py-2.5 text-[11.5px] font-bold text-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"><Download className="h-4 w-4" /> {downloaded ? 'Downloaded' : 'Download Installer'}</button></ActionCard><ActionCard number="2" title="Verify plugin" description="Verify installation, service health and InfluxDB access. A sample metric is not required."><button onClick={() => void verify()} disabled={busy} className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-navy-900 px-3 py-2.5 text-[11.5px] font-bold text-white cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"><Activity className="h-4 w-4" /> Verify Plugin</button></ActionCard></div>
       {message && <div className="mt-4 rounded-xl bg-blue-tint p-3 text-[12px] text-[#2258b0]">{message}</div>}{error && <div className="mt-3 rounded-xl bg-red-50 p-3 text-[12px] text-red-600">{error}</div>}
       <div className="mt-6 flex justify-start"><button onClick={() => { setError(null); setStep(0); }} className="rounded-xl border border-border-color bg-white px-5 py-2.5 text-[12px] font-bold text-ink cursor-pointer">Back</button></div>
     </>}
