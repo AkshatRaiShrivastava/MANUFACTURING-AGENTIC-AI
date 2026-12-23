@@ -13,7 +13,7 @@ REPORTS_DIR = str(
 
 
 def get_public_api_url() -> str:
-    return os.getenv("PUBLIC_API_URL", "http://192.168.10.8:8001").rstrip("/")
+    return os.getenv("PUBLIC_API_URL", "http://192.168.10.8:8000").rstrip("/")
 
 
 def get_public_frontend_url() -> str:
