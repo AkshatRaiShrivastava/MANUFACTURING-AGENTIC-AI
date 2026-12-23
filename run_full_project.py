@@ -1,9 +1,5 @@
 # """
-<<<<<<< HEAD
-# Project launcher — starts backend (uvicorn :8001) and frontend (Vite :3000).
-=======
 # Project launcher — starts backend (uvicorn :8000) and frontend (Vite :3000).
->>>>>>> aed3518 (fixed bugs : License validation, plugins registration, installer selection)
 # Supports Windows and POSIX systems (including Fedora Linux).
 # """
 
@@ -25,11 +21,7 @@
 # BACKEND_DIR = ROOT / "backend"
 # FRONTEND_DIR = ROOT / "frontend"
 
-<<<<<<< HEAD
-# BACKEND_PORT = 8001
-=======
 # BACKEND_PORT = 8000
->>>>>>> aed3518 (fixed bugs : License validation, plugins registration, installer selection)
 # FRONTEND_PORT = 3000
 # PORTS_TO_CLEAR = [FRONTEND_PORT, BACKEND_PORT]
 
@@ -75,11 +67,7 @@
 #         parts = line.split()
 #         if len(parts) < 5:
 #             continue
-<<<<<<< HEAD
-#         local = parts[1]  # e.g. 0.0.0.0:3000 or 127.0.0.1:8001
-=======
 #         local = parts[1]  # e.g. 0.0.0.0:3000 or 127.0.0.1:8000
->>>>>>> aed3518 (fixed bugs : License validation, plugins registration, installer selection)
 #         if not local.endswith(f":{port}"):
 #             continue
 #         pid_str = parts[-1]
@@ -184,11 +172,7 @@
 #                 f"Port {port} is still occupied after automatic cleanup. "
 #                 "Close the process manually and try again."
 #             )
-<<<<<<< HEAD
-#     print("Ports 3000 and 8001 are free.")
-=======
 #     print("Ports 3000 and 8000 are free.")
->>>>>>> aed3518 (fixed bugs : License validation, plugins registration, installer selection)
 
 
 # # ── Process helpers ──────────────────────────────────────────────────────────
@@ -335,11 +319,7 @@
 
 # # ── Main ─────────────────────────────────────────────────────────────────────
 # def main() -> int:
-<<<<<<< HEAD
-#     print("Ensuring ports 3000 and 8001 are free...")
-=======
 #     print("Ensuring ports 3000 and 8000 are free...")
->>>>>>> aed3518 (fixed bugs : License validation, plugins registration, installer selection)
 #     try:
 #         ensure_ports_free()
 #     except RuntimeError as exc:
@@ -416,11 +396,7 @@
 
 
 """
-<<<<<<< HEAD
-Project launcher — starts backend (uvicorn :8001) and frontend (Vite :3000).
-=======
 Project launcher — starts backend (uvicorn :8000) and frontend (Vite :3000).
->>>>>>> aed3518 (fixed bugs : License validation, plugins registration, installer selection)
 Supports Windows and POSIX systems (including Fedora Linux).
 """
 
@@ -442,11 +418,7 @@ ROOT = Path(__file__).resolve().parent
 BACKEND_DIR = ROOT / "backend"
 FRONTEND_DIR = ROOT / "frontend"
 
-<<<<<<< HEAD
-BACKEND_PORT = 8001
-=======
 BACKEND_PORT = 8000
->>>>>>> aed3518 (fixed bugs : License validation, plugins registration, installer selection)
 FRONTEND_PORT = 3000
 PORTS_TO_CLEAR = [FRONTEND_PORT, BACKEND_PORT]
 
@@ -492,11 +464,7 @@ def _pids_on_port_netstat(port: int) -> list[int]:
         parts = line.split()
         if len(parts) < 5:
             continue
-<<<<<<< HEAD
-        local = parts[1]  # e.g. 0.0.0.0:3000 or 127.0.0.1:8001
-=======
         local = parts[1]  # e.g. 0.0.0.0:3000 or 127.0.0.1:8000
->>>>>>> aed3518 (fixed bugs : License validation, plugins registration, installer selection)
         if not local.endswith(f":{port}"):
             continue
         pid_str = parts[-1]
@@ -601,11 +569,7 @@ def ensure_ports_free(max_attempts: int = 12) -> None:
                 f"Port {port} is still occupied after automatic cleanup. "
                 "Close the process manually and try again."
             )
-<<<<<<< HEAD
-    print("Ports 3000 and 8001 are free.")
-=======
     print("Ports 3000 and 8000 are free.")
->>>>>>> aed3518 (fixed bugs : License validation, plugins registration, installer selection)
 
 
 # ── Process helpers ──────────────────────────────────────────────────────────
