@@ -22,7 +22,13 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response && error.response.status === 401) {
+    const licenseCode = error.response?.data?.code;
+    const licenseBlocked = error.response?.status === 403 && [
+      'LICENSE_REQUIRED',
+      'LICENSE_EXPIRED',
+      'LICENSE_INVALID',
+    ].includes(licenseCode);
+    if (error.response && (error.response.status === 401 || licenseBlocked)) {
       localStorage.removeItem('token');
       localStorage.removeItem('role');
       localStorage.removeItem('site');

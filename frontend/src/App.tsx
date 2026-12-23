@@ -44,22 +44,50 @@ import { IntegrationProvider } from './services/IntegrationContext';
 import { api } from './services/api';
 
 function App() {
-  const { token, fetchGovernanceSettings } = useStore();
+  const { token, fetchGovernanceSettings, logout } = useStore();
   const [licenseStatus, setLicenseStatus] = useState<any>(null);
   const [licenseLoading, setLicenseLoading] = useState(true);
 
   useEffect(() => {
+    let cancelled = false;
+
+    const checkLicense = async () => {
+      try {
+        const response = await api.get('/license/status');
+        if (cancelled) return;
+        const status = response.data;
+        setLicenseStatus(status);
+        setLicenseLoading(false);
+
+        // Revoke the in-memory session as soon as an active license expires
+        // (or is removed/replaced), instead of leaving an already-open
+        // dashboard usable until the next browser reload.
+        if (token && !status?.is_valid) {
+          logout();
+        }
+      } catch {
+        if (cancelled) return;
+        setLicenseStatus({ is_valid: false, status: 'NOT_INSTALLED' });
+        setLicenseLoading(false);
+        if (token) logout();
+      }
+    };
+
     if (token) {
       fetchGovernanceSettings();
-      return;
+      void checkLicense();
+      const interval = window.setInterval(() => void checkLicense(), 60_000);
+      return () => {
+        cancelled = true;
+        window.clearInterval(interval);
+      };
     }
 
-    void api
-      .get('/license/status')
-      .then((response) => setLicenseStatus(response.data))
-      .catch(() => setLicenseStatus({ is_valid: false, status: 'NOT_INSTALLED' }))
-      .finally(() => setLicenseLoading(false));
-  }, [token, fetchGovernanceSettings]);
+    void checkLicense();
+    return () => {
+      cancelled = true;
+    };
+  }, [token, fetchGovernanceSettings, logout]);
 
   if (!token) {
     if (licenseLoading) {

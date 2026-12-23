@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 from flask import Flask, flash, redirect, render_template, request, send_file, session, url_for
@@ -93,12 +93,26 @@ def create_license():
     if not session.get("admin_logged_in"):
         return redirect(url_for("login"))
     if request.method == "POST":
+        expiry_value = request.form.get("expiry_date", "").strip()
+        try:
+            # datetime-local has no timezone marker. It represents the
+            # administrator's local time, so normalize it once to UTC before
+            # signing the license. Without this conversion a local IST expiry
+            # was interpreted as UTC and could remain valid for hours longer.
+            expiry_dt = datetime.fromisoformat(expiry_value)
+            if expiry_dt.tzinfo is None:
+                expiry_dt = expiry_dt.replace(tzinfo=datetime.now().astimezone().tzinfo)
+            expiry_value = expiry_dt.astimezone(timezone.utc).isoformat()
+        except ValueError:
+            flash("Enter a valid expiry date and time.")
+            return render_template("create_license.html")
+
         payload = {
             "customer_name": request.form.get("customer_name"),
             "customer_id": request.form.get("customer_id"),
             "product": request.form.get("product", "MANUFACTURING_AGENTIC_AI"),
             "license_type": request.form.get("license_type", "ANNUAL"),
-            "expires_at": request.form.get("expiry_date"),
+            "expires_at": expiry_value,
             "installation_id": request.form.get("installation_binding", "").strip(),
             "features": request.form.getlist("features"),
             "max_users": int(request.form.get("max_users", 50)),

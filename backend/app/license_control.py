@@ -277,7 +277,7 @@ class LicenseValidator:
                     expires_at=expires_at,
                     product=payload.get("product"),
                 )
-            if now > expires_dt:
+            if now >= expires_dt:
                 return LicenseValidationResult(
                     status="EXPIRED",
                     is_valid=False,
@@ -328,7 +328,7 @@ class LicenseValidator:
                 "MES", "SCADA", "ERP", "IoT", "CCTV", "Predictive Maintenance",
                 "Production Analytics", "Agentic AI", "Advanced Agents", "Reports"
             ]}
-            remaining_days = (expires_dt - now).days
+            remaining_days = max(0, int((expires_dt - now).total_seconds() // 86400))
             warning = self._compute_warning(expires_dt)
             return LicenseValidationResult(
                 status="VALID",

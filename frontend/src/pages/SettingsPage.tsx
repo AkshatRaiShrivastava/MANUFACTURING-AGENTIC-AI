@@ -356,18 +356,20 @@ export const SettingsPage: React.FC = () => {
               </div>
               <div className="text-[18px] font-bold text-ink">
                 {licenseStatus.expires_at
-                  ? new Date(licenseStatus.expires_at).toLocaleDateString(
+                  ? new Date(licenseStatus.expires_at).toLocaleString(
                       'en-IN',
                       {
                         day: 'numeric',
                         month: 'short',
                         year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
                       }
                     )
                   : '—'}
               </div>
               <div className="mt-2 text-[13px] text-muted">
-                {typeof licenseStatus.days_remaining === 'number' ? (
+                {licenseStatus.is_valid && typeof licenseStatus.days_remaining === 'number' ? (
                   licenseStatus.days_remaining > 0 ? (
                     <span>
                       <span className="font-semibold text-ink">
@@ -376,8 +378,10 @@ export const SettingsPage: React.FC = () => {
                       days remaining
                     </span>
                   ) : (
-                    <span className="text-[#9A6400] font-medium">Expired</span>
+                    <span className="text-ink font-medium">Less than 1 day remaining</span>
                   )
+                ) : !licenseStatus.is_valid && licenseStatus.status === 'EXPIRED' ? (
+                  <span className="text-[#9A6400] font-medium">Expired</span>
                 ) : (
                   'No expiry data'
                 )}
