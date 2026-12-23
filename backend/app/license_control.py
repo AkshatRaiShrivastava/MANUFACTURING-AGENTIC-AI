@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 LICENSE_CONTAINER_PREFIX = "MAI-LIC-V1"
 PRODUCT_NAME = "MANUFACTURING_AGENTIC_AI"
 GRACE_PERIOD_DAYS = int(os.getenv("MAI_LICENSE_GRACE_DAYS", "7"))
+_BUNDLED_PUBLIC_KEY_PATH = Path(__file__).with_name("license_public_key.pem")
 
 
 @dataclass
@@ -290,7 +291,13 @@ class LicenseValidator:
                     days_remaining=0,
                 )
 
-            if installation_id and payload.get("installation_id") != installation_id:
+            # An empty installation_id is intentional for customer licenses
+            # that are activated by uploading a .lic file. Only enforce a
+            # machine match when the license itself carries a binding; this
+            # keeps stale MAI_INSTALLATION_ID values from older deployments
+            # from rejecting upload-only licenses.
+            license_installation_id = payload.get("installation_id")
+            if installation_id and license_installation_id and license_installation_id != installation_id:
                 return LicenseValidationResult(
                     status="MACHINE_MISMATCH",
                     is_valid=False,
@@ -379,30 +386,36 @@ def read_active_license() -> Optional[bytes]:
         return None
 
 
-def get_installation_id() -> str:
+def get_installation_id() -> Optional[str]:
+    """Return an explicit binding only when an administrator configured one.
+
+    Customer activation is intentionally upload-only. Generating a random
+    local ID here would make every delivered license machine-mismatch after a
+    fresh install, so an unconfigured deployment performs no machine binding.
+    """
     env_override = os.getenv("MAI_INSTALLATION_ID")
     if env_override and env_override.strip():
         return env_override.strip()
-
-    dir_path = _license_state_dir()
-    id_path = dir_path / "installation_id.txt"
-    if id_path.exists():
-        try:
-            value = id_path.read_text("utf-8").strip()
-            if value:
-                return value
-        except OSError:
-            pass
-    installation_id = "INSTALL-" + secrets.token_hex(12)
-    id_path.write_text(installation_id, encoding="utf-8")
-    return installation_id
+    return None
 
 
 def get_license_validator() -> LicenseValidator:
-    public_key = os.getenv("MAI_LICENSE_PUBLIC_KEY")
-    if public_key:
-        return LicenseValidator(public_key_pem=public_key)
-    return LicenseValidator()
+    configured = os.getenv("MAI_LICENSE_PUBLIC_KEY", "").strip()
+    if configured:
+        # Accept both a normal multiline PEM and a value copied into .env with
+        # escaped newlines or whitespace between PEM lines.
+        configured = configured.replace("\\n", "\n")
+        if "-----BEGIN PUBLIC KEY-----" in configured and "-----END PUBLIC KEY-----" in configured:
+            body = configured.split("-----BEGIN PUBLIC KEY-----", 1)[1].split("-----END PUBLIC KEY-----", 1)[0]
+            configured = "-----BEGIN PUBLIC KEY-----\n" + "".join(body.split()) + "\n-----END PUBLIC KEY-----\n"
+        return LicenseValidator(public_key_pem=configured)
+
+    # The client build carries only this public key. The matching private key
+    # stays in the separate license-server deployment and is never required in
+    # the customer's project or .env file.
+    if not _BUNDLED_PUBLIC_KEY_PATH.is_file():
+        raise RuntimeError(f"Bundled license verification key is missing: {_BUNDLED_PUBLIC_KEY_PATH}")
+    return LicenseValidator(public_key_pem=_BUNDLED_PUBLIC_KEY_PATH.read_text(encoding="utf-8"))
 
 
 def generate_test_license() -> bytes:

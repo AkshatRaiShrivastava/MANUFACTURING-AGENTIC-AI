@@ -10,7 +10,7 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from config.settings import ADMIN_PASSWORD, ADMIN_USERNAME, LICENSE_STORAGE_PATH, LOG_PATH, SECRET_KEY
+from config.settings import ADMIN_PASSWORD, ADMIN_USERNAME, LICENSE_STORAGE_PATH, LOG_PATH, SECRET_KEY, SERVER_PORT
 from crypto.signing import public_key_pem
 from licensing.generator import build_license_payload, generate_license_file
 
@@ -99,7 +99,7 @@ def create_license():
             "product": request.form.get("product", "MANUFACTURING_AGENTIC_AI"),
             "license_type": request.form.get("license_type", "ANNUAL"),
             "expires_at": request.form.get("expiry_date"),
-            "installation_id": request.form.get("installation_binding", "INSTALL-DEFAULT"),
+            "installation_id": request.form.get("installation_binding", "").strip(),
             "features": request.form.getlist("features"),
             "max_users": int(request.form.get("max_users", 50)),
             "notes": request.form.get("notes", ""),
@@ -151,4 +151,4 @@ def list_licenses():
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5001, debug=False)
+    app.run(host="0.0.0.0", port=SERVER_PORT, debug=False)
