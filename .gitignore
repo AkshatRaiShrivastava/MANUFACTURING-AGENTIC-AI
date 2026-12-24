@@ -100,5 +100,4 @@ opcua_server.py
 backend/licenses
 /backend/reports
 
-# Customer License
-/backend/licenses
+run_full_project.py
