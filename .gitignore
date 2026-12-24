@@ -100,4 +100,7 @@ opcua_server.py
 backend/licenses
 /backend/reports
 
+<<<<<<<<< Temporary merge branch 1
+/backend/reports
+
 run_full_project.py
