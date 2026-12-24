@@ -83,7 +83,7 @@ cover/
 .c9/
 *.launch
 .settings/
-license-server/
+
 # Misc
 *.tmp
 *.temp
